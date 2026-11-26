@@ -430,6 +430,26 @@ async function importBackup(j){
 }
 function saveUi(){try{localStorage.setItem(LS_KEY+"-ui",JSON.stringify({cubeLayout:state.cubeLayout,win:state.win}))}catch(e){}}
 
+
+/* 새 재료 자동 맞추기: 곡류·단백질·채소가 식단에 처음 나오는 끼니에 '새 재료'를 표시해요 (오늘 이후 날짜만 고침, 과일 표시는 처음 나오는 끼니면 그대로 둠) */
+function ingNames(s){return String(s||"").split("+").map(x=>norm(x.replace(/\s*\d+\s*g?/g,"").trim())).filter(x=>x&&x!=="-")}
+function syncNewFoods(){
+  const t=today(),seen=new Set(),fseen=new Set();let changed=0;
+  [...state.plan.values()].sort((a,b)=>a.date.localeCompare(b.date)).forEach(p=>{
+    const n=p.n||1,ms=p.m||[];let upd=null;
+    ms.slice(0,n).forEach((m,i)=>{
+      const names=[...ingNames(m.grain),...ingNames(m.protein),...(m.veg||[]).flatMap(ingNames)];
+      const fresh=[...new Set(names.filter(x=>!seen.has(x)))];names.forEach(x=>seen.add(x));
+      const fr=isBlank(m.fruit)?"":norm(m.fruit);const frNew=fr&&!fseen.has(fr);if(fr)fseen.add(fr);
+      if(p.date<t)return;
+      const keepFruit=frNew&&String(m.newFood||"").split("·").map(norm).includes(fr);
+      const want=fresh.concat(keepFruit?[fr]:[]).join("·");
+      if((m.newFood||"")!==want){if(!upd)upd=clone(p);upd.m[i].newFood=want}
+    });
+    if(upd){save("plan",upd);changed++}
+  });
+  return changed;
+}
 /* ---------- actions ---------- */
 function setMeal(date,i,fn){
   const p=state.plan.get(date);if(!p)return;
@@ -764,14 +784,15 @@ sheet.addEventListener("click",e=>{
     if(f==="del"){
       if(!form.confirmDel){form.confirmDel=true;b.textContent="한 번 더 누르면 삭제";return}
       const p=state.plan.get(form.date);if(p)mealsOf(p).forEach(m=>{if(m.done)(m.deducted||[]).forEach(d=>{const c=state.cubes.get(d.id);if(c)save("cubes",Object.assign({},c,{used:Math.max(0,(c.used||0)-d.n)}))})});
-      remove("plan",form.date);closeSheet();render();toast("식단을 지웠어요");return;
+      remove("plan",form.date);syncNewFoods();closeSheet();render();toast("식단을 지웠어요");return;
     }
     if(f==="saveday"){
       const old=state.plan.get(form.date);
       if(form.isNew&&old){toast(md(form.date)+"에는 이미 식단이 있어요. 표에서 그 날을 눌러 고쳐 주세요.");return}
       const m=form.m.map(x=>{x.veg=(x.veg||[]).slice(0,3);return x}); // 1끼로 줄여도 2끼 내용은 보관
       save("plan",{id:form.date,date:form.date,n:form.n,m});
-      state.scrollToday=false;closeSheet();render();toast(md(form.date)+" 식단을 저장했어요");return;
+      const nf=syncNewFoods(),sd=form.date;
+      state.scrollToday=false;closeSheet();render();toast(md(sd)+" 식단을 저장했어요"+(nf?" · 새 재료 표시 "+nf+"일 맞춤":""));return;
     }
     return;
   }
