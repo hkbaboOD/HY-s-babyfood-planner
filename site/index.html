@@ -283,7 +283,7 @@ const OPTS={
   allergy:ALLERGENS.slice()
 };
 
-const state={family:null,offline:false,cubes:new Map(),plan:new Map(),settings:null,tab:"plan",range:null,showGone:false,mode:"loading",cubeLayout:"table",win:"14",scrollToday:true};
+const state={family:null,offline:false,cubes:new Map(),plan:new Map(),settings:null,tab:"plan",range:null,showGone:false,showPast:false,mode:"loading",cubeLayout:"table",win:"14",scrollToday:true};
 try{const L=JSON.parse(localStorage.getItem(LS_KEY+"-ui")||"null");if(L){if(L.cubeLayout)state.cubeLayout=L.cubeLayout;if(L.win)state.win=L.win}}catch(e){}
 let db=null, D=null; // D = derived data for current render
 
@@ -535,8 +535,12 @@ function viewPlan(){
   const shortSoon=[...D.firstShort.entries()].filter(([,x])=>x.date<=addDays(t,6));
   if(shortSoon.length)html+='<div class="notice"><b>일주일 안에 큐브가 모자라요.</b> '+shortSoon.map(([k,x])=>esc(labelKey(k))+' ('+mdShort(x.date)+' '+(x.i+1)+'끼부터)').join(", ")+'</div>';
   if(!state.plan.size){html+='<div class="card empty">아직 식단이 없어요. 아래 + 버튼으로 날짜별 식단을 추가하세요.</div>';return html}
+  let pastN=0;for(let ds=a;ds<=b&&ds<t;ds=addDays(ds,1))pastN++;
+  if(pastN)html+='<button class="btn" data-act="togglepast">'+(state.showPast?"지난 날 숨기기":"지난 날 "+pastN+"일 보기")+'</button>';
   html+='<div class="gridwrap"><table class="pt"><thead><tr><th>날짜</th><th>끼</th><th>곡류</th><th>단백질</th><th>채소</th><th>과일·알레르기</th><th class="r">g</th><th>먹음</th></tr></thead><tbody>';
+  let shown=0;
   for(let ds=a;ds<=b;ds=addDays(ds,1)){
+    if(ds<t&&!state.showPast)continue;shown++;
     const p=state.plan.get(ds),dd=parse(ds);
     const rc=(ds===t?" today":"")+(dd.getDay()===0?" sun":"")+(ds<t?" past":"");
     const dcell='<td class="d" data-act="day" data-d="'+ds+'"><span class="dn">'+mdShort(ds)+'</span><span class="dw">'+WD[dd.getDay()]+'</span><span class="dd">'+esc(dayLabel(ds))+'</span></td>';
@@ -559,22 +563,19 @@ function viewPlan(){
         '<td class="ckc"><button class="ck'+(m.done?" on":"")+'" data-act="done" data-d="'+ds+'" data-i="'+i+'" aria-pressed="'+(m.done?"true":"false")+'" aria-label="'+md(ds)+' '+(i+1)+'끼 먹음">'+(m.done?"✓":"")+'</button></td></tr>';
     });
   }
+  if(!shown)html+='<tr><td colspan="8" class="empty">이 기간은 모두 지난 날이에요. 위 버튼으로 볼 수 있어요.</td></tr>';
   html+='</tbody></table></div><span class="sub">행을 누르면 그날 식단을 고칠 수 있어요. 먹음을 체크하면 들어간 큐브가 재고에서 빠지고, 빨간 글씨는 그 끼니 때 큐브가 모자란다는 뜻이에요.</span>';
   return html;
 }
 
-/* cube views (표 / 칸) */
-function cubeLayoutToggle(){
-  const L=state.cubeLayout;
-  return '<div class="seg" role="group" aria-label="보기 방식"><button data-act="clayout" data-v="table" class="'+(L==="table"?"on":"")+'">표</button><button data-act="clayout" data-v="card" class="'+(L==="card"?"on":"")+'">칸</button></div>';
-}
+/* cube view (표) */
 function viewCube(){
   let totalLeft=0;state.cubes.forEach(c=>totalLeft+=left(c));
-  let html='<div class="row between"><span class="pill accent">남은 큐브 '+totalLeft+'개</span>'+cubeLayoutToggle()+'</div>';
+  let html='<div class="row between"><span class="pill accent">남은 큐브 '+totalLeft+'개</span></div>';
   if(!state.cubes.size)return html+'<div class="card empty">아직 등록된 큐브가 없어요.<br>아래 + 버튼으로 만든 큐브를 추가하세요.</div>';
   const byDate=new Map();state.cubes.forEach(c=>{if(!byDate.has(c.made))byDate.set(c.made,[]);byDate.get(c.made).push(c)});
   const dates=[...byDate.keys()].sort();let goneN=0;
-  if(state.cubeLayout==="table"){
+  {
     let body="";
     dates.forEach(ds=>{
       const items=byDate.get(ds).sort((a,b)=>(a.order||0)-(b.order||0)||a.name.localeCompare(b.name));
@@ -592,22 +593,6 @@ function viewCube(){
     });
     html+='<div class="gridwrap"><table class="ct"><thead><tr><th>재료</th><th class="r">남음</th><th>상태</th><th class="r">남음 조절</th></tr></thead><tbody>'+(body||'<tr><td colspan="4" class="empty">남은 큐브가 없어요.</td></tr>')+'</tbody></table></div>';
     html+='<span class="sub" style="margin:0 16px">− 는 1개 사용(남음 줄이기), + 는 되돌리기(남음 늘리기). 재료 이름을 누르면 용량·개수를 고칠 수 있어요.</span>';
-  }else{
-    let active="",gone="";
-    dates.forEach(ds=>{
-      const items=byDate.get(ds).sort((a,b)=>(a.order||0)-(b.order||0)||a.name.localeCompare(b.name));
-      const anyLeft=items.some(c=>left(c)>0);const age=diffDays(ds,D.t);
-      const agePill=!anyLeft?'<span class="pill muted">다 먹음</span>':age>=OLD_DAYS?'<span class="pill warn">'+age+'일째 · 먼저 쓰기</span>':'<span class="pill accent">'+age+'일째</span>';
-      let card='<div class="card"><div class="batch-head"><span class="batch-date">'+md(ds)+' 제작</span>'+agePill+'</div>';
-      items.forEach(c=>{
-        const l=left(c);let dots="";
-        for(let i=0;i<c.total;i++)dots+='<button class="dot'+(c.shape==="square"?" sq":"")+(i<(c.used||0)?" used":"")+'" data-act="dot" data-id="'+c.id+'" data-i="'+i+'" aria-label="'+esc(c.name)+' '+(i+1)+'번째"></button>';
-        card+='<div class="item"><div class="item-top"><span class="iname'+(l===0?" gone":"")+'">'+esc(c.name)+(c.size?"<sup>"+esc(c.size)+"g</sup>":"")+'</span><span class="row"><span class="count"><b>'+l+'</b> / '+c.total+'</span><button class="icon-btn" data-act="editcube" data-id="'+c.id+'" aria-label="'+esc(c.name)+' 수정">✎</button></span></div>'+(c.note?'<div class="inote">'+esc(c.note)+'</div>':'')+'<div class="dots">'+dots+'</div></div>';
-      });
-      card+='</div>';
-      if(anyLeft)active+=card;else{gone+=card;goneN++}
-    });
-    html+=active+(state.showGone?gone:"");
   }
   if(goneN)html+='<button class="btn" data-act="togglegone">'+(state.showGone?"다 먹은 묶음 숨기기":"다 먹은 묶음 "+goneN+"개 보기")+'</button>';
   return html;
@@ -839,6 +824,7 @@ document.addEventListener("click",e=>{
   else if(act==="used"){const c=state.cubes.get(a.dataset.id);if(c){save("cubes",Object.assign({},c,{used:Math.min(c.total,Math.max(0,(c.used||0)+(+a.dataset.n)))}));render()}}
   else if(act==="editcube")cubeSheet(a.dataset.id);
   else if(act==="togglegone"){state.showGone=!state.showGone;render()}
+  else if(act==="togglepast"){state.showPast=!state.showPast;render()}
 });
 document.getElementById("fab").addEventListener("click",()=>{
   if(state.tab==="plan"){const days=[...state.plan.keys()].sort();const nd=days.length?addDays(days[days.length-1],1):today();dayEditor(nd)}
