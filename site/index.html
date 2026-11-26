@@ -612,8 +612,11 @@ function viewStock(){
     if(!D.needAll.get(k))until='<span class="sub">식단에 없음</span>';
     else if(fs)until=(r===0?'<b>지금 없음</b>':mdShort((D.lastOk.get(k)||{}).date||t)+'까지')+'<span class="inote2">'+mdShort(fs.date)+' '+(fs.i+1)+'끼부터 부족</span>';
     else until='<span class="sub">식단 끝까지 충분</span>';
-    return {k,r,need,st,cls,rank,until};
-  }).sort((a,b)=>a.rank-b.rank||a.k.localeCompare(b.k));
+    // 정렬 키: 부족해지는 날짜(끼니)가 빠른 순 → 식단 끝까지 충분(남은 개수 적은 순) → 식단에 없음
+    const grp=fs?0:D.needAll.get(k)?1:2;
+    const when=fs?fs.date+"#"+fs.i:"";
+    return {k,r,need,st,cls,rank,until,grp,when};
+  }).sort((a,b)=>a.grp-b.grp||a.when.localeCompare(b.when)||(a.grp===1?a.r-b.r:0)||a.k.localeCompare(b.k));
   const make=rows.filter(x=>x.rank===0);
   if(make.length)html+='<div class="notice"><b>만들 차례:</b> '+make.map(x=>esc(labelKey(x.k))+' '+(x.need-x.r)+'개').join(", ")+'</div>';
   html+='<div class="gridwrap"><table class="tbl"><thead><tr><th>재료</th><th class="r">남음</th><th class="r">필요</th><th>소진 예상</th><th>상태</th></tr></thead><tbody>';
