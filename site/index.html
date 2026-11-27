@@ -266,17 +266,17 @@ const WD=["일","월","화","수","목","금","토"];
 const OLD_DAYS=14, LOW_LEFT=3, LS_KEY="babyfood-planner";
 const DEFAULT_SETTINGS={birth:"",defaultN:1,stages:[{name:"초기",start:today()}]};
 
+/* 곡류는 "A 60g / A+B 60g / A 70g / A+B 70g" 네 가지 형태만 씀 (큐브 35g 기준: 70g = 35g×2) */
+const GRAIN_PAIRS=["쌀+오트밀","쌀+밀","쌀+보리","쌀+현미","오트밀+밀","오트밀+보리","오트밀+현미","밀+보리","밀+현미","보리+현미"];
+const GRAIN_CUBE=35;
 function grainOpts(){
   const o=[];
-  ["쌀","오트밀"].forEach(n=>[15,30,45,60].forEach(g=>o.push(n+" "+g+"g")));
-  ["쌀15+오트15","쌀30+오트15","쌀15+오트30","쌀30+오트30"].forEach(x=>o.push(x));
-  ["밀","보리","현미"].forEach(n=>[40,50,60].forEach(g=>o.push(n+" "+g+"g")));
-  ["쌀+오트밀","쌀+밀","쌀+보리","쌀+현미","오트밀+밀","오트밀+보리","오트밀+현미","밀+보리","밀+현미","보리+현미","보리+오트밀","현미+오트밀"].forEach(n=>[40,50,60].forEach(g=>o.push(n+" "+g+"g")));
+  [60,70].forEach(g=>{GRAINS.forEach(n=>o.push(n+" "+g+"g"));GRAIN_PAIRS.forEach(n=>o.push(n+" "+g+"g"))});
   return o;
 }
 const OPTS={
   grain:grainOpts(),
-  protein:[].concat(...PROTEINS.map(p=>[10,15,20,30].map(g=>p+" "+g+"g")),["소고기10+닭고기10"]),
+  protein:[].concat(...PROTEINS.map(p=>[20,30].map(g=>p+" "+g+"g"))),
   veg:VEGS.map(v=>v+" 15g"),
   fruit:FRUITS.slice(),
   newFood:[].concat(GRAINS,PROTEINS,VEGS,FRUITS),
@@ -336,6 +336,7 @@ function sizeIndex(){
 function addTo(map,k,n){map.set(k,(map.get(k)||0)+n)}
 function cubesFor(part,idx,acc){
   const e=idx.get(part.name);const g=part.g;
+  if(GRAINS.includes(part.name)&&g>0){addTo(acc,part.name+"|"+GRAIN_CUBE,Math.max(1,Math.round(g/GRAIN_CUBE)));return} // 곡류는 35g 큐브로 통일
   if(e&&e.sizes.length&&g>0){let rem=g;for(const s of e.sizes){const k=Math.floor(rem/s);if(k){addTo(acc,part.name+"|"+s,k);rem-=k*s}}if(rem>0)addTo(acc,part.name+"|"+e.sizes[e.sizes.length-1],1);return}
   if(e&&e.unsized){addTo(acc,part.name+"|",Math.max(1,Math.round((g||15)/15)));return}
   // 아직 큐브를 만든 적 없는 재료: 곡류는 30g/15g, 단백질은 표시 g 그대로, 채소·기타는 15g 큐브로 가정
@@ -627,7 +628,7 @@ function viewStock(){
   html+='<div class="gridwrap"><table class="tbl"><thead><tr><th>재료</th><th class="r">남음</th><th class="r">필요</th><th>소진 예상</th><th>상태</th></tr></thead><tbody>';
   rows.forEach(x=>{const [n,s]=x.k.split("|");
     html+='<tr><td class="nm">'+esc(n)+(s?'<small>'+esc(s)+'g</small>':'')+'</td><td class="r"><b>'+x.r+'</b></td><td class="r">'+(x.need||"–")+'</td><td>'+x.until+'</td><td><span class="pill '+x.cls+'">'+x.st+'</span></td></tr>'});
-  html+='</tbody></table></div><span class="sub">필요는 오늘부터 고른 기간 안의, 아직 안 먹은 끼니 기준이에요. 곡류 60g처럼 큐브 여러 개가 드는 칸은 등록된 큐브 용량(예: 쌀 30g)으로 나눠 계산해요.</span>';
+  html+='</tbody></table></div><span class="sub">필요는 오늘부터 고른 기간 안의, 아직 안 먹은 끼니 기준이에요. 곡류는 35g 큐브로 계산해요(70g = 2개, A+B 70g = 각 1개). 다른 재료는 등록된 큐브 용량으로 나눠 계산해요.</span>';
   return html;
 }
 
@@ -668,7 +669,7 @@ function usedValues(field){
 }
 function selectHtml(mi,k,val,opts,label){
   const id="f-"+mi+"-"+k;
-  const set=new Set(opts);usedValues(k.startsWith("veg")?"veg":k).forEach(v=>set.add(v));
+  const set=new Set(opts);if(k!=="grain"&&k!=="protein")usedValues(k.startsWith("veg")?"veg":k).forEach(v=>set.add(v)); // 곡류·단백질은 정해진 형태만 보여줌
   const all=["-",...set];if(!isBlank(val)&&!set.has(val))all.push(val);
   return '<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" data-m="'+mi+'" data-k="'+k+'">'+all.map(o=>'<option'+(o===(isBlank(val)?"-":val)?" selected":"")+'>'+esc(o)+'</option>').join("")+'<option value="__custom">직접 입력…</option></select></div>';
 }
@@ -744,7 +745,7 @@ function cubeSheet(id){
     (c?'<div class="field"><label for="c-used">쓴 개수</label><input type="number" inputmode="numeric" min="0" id="c-used" value="'+(c.used||0)+'"></div>':'')+
     '<div class="field"><label>칸 모양</label><div class="seg"><button type="button" data-f="shape" data-v="circle" class="'+(form.shape==="circle"?"on":"")+'">동그라미</button><button type="button" data-f="shape" data-v="square" class="'+(form.shape==="square"?"on":"")+'">네모</button></div></div>'+
     '<div class="field"><label for="c-note">메모</label><input id="c-note" placeholder="예: 재료 150g 손질" value="'+(c?esc(c.note||""):"")+'"></div></div>'+
-    '<div class="sub" style="margin:-6px 16px 0">용량을 적어 두면 식단의 g(예: 쌀 60g → 30g 큐브 2개)에 맞춰 필요수량을 계산해요.</div>'+
+    '<div class="sub" style="margin:-6px 16px 0">용량을 적어 두면 식단의 g(예: 쌀 70g → 35g 큐브 2개)에 맞춰 필요수량을 계산해요.</div>'+
     (c?'<button type="button" class="rowbtn danger" data-f="del">큐브 묶음 삭제</button>':'')+'</div>');
 }
 
