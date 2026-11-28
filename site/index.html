@@ -173,8 +173,9 @@ table.ct tr.gone .nmb{text-decoration:line-through;color:var(--muted)}
 .inote{font-size:13px;color:var(--muted)}
 
 /* tab bar */
+.pairt td{white-space:normal;vertical-align:top}.pairt td:first-child{width:100%}.pairt .why{color:var(--muted,#8e8e93);font-size:13px;margin-top:3px;line-height:1.4}.pairt td.r .pill{display:inline-block;margin:0 0 3px;white-space:nowrap}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--bar-bg);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line);padding:4px 8px calc(4px + env(safe-area-inset-bottom));display:flex;justify-content:center;z-index:5}
-nav.tabs .in{max-width:760px;width:100%;display:grid;grid-template-columns:repeat(4,1fr)}
+nav.tabs .in{max-width:760px;width:100%;display:grid;grid-template-columns:repeat(5,1fr)}
 .tab{border:0;background:transparent;padding:4px 2px 2px;color:#8e8e93;font-size:10px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:2px;letter-spacing:.1px}
 .tab svg{width:26px;height:26px}
 .tab.on{color:var(--accent)}
@@ -234,6 +235,7 @@ main.stack > .sub{margin:-6px 16px 0}
     <button class="tab" data-tab="cube"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4.5" width="19" height="17" rx="3.5"/><path d="M10 4.5v17M16 4.5v17M3.5 13h19"/></svg><span>큐브 현황</span></button>
     <button class="tab" data-tab="stock"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 21.5h18"/><rect x="5.5" y="12" width="3.5" height="7" rx="1"/><rect x="11.25" y="7" width="3.5" height="12" rx="1"/><rect x="17" y="3.5" width="3.5" height="15.5" rx="1"/></svg><span>필요수량</span></button>
     <button class="tab" data-tab="allergy"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 3l8 3v6.5c0 5-3.4 8.6-8 10.5-4.6-1.9-8-5.5-8-10.5V6z"/><path d="M13 8.5v5.5" stroke-linecap="round" stroke-width="2.2"/><circle cx="13" cy="17.5" r="1.2" fill="currentColor" stroke="none"/></svg><span>알레르기</span></button>
+    <button class="tab" data-tab="pair"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9.5" cy="13" r="5.5"/><circle cx="16.5" cy="13" r="5.5"/></svg><span>궁합</span></button>
   </div>
 </nav>
 
@@ -500,7 +502,7 @@ function render(){
   else{s.textContent="불러오는 중";s.className="sync"}
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab===state.tab));
   const v=document.getElementById("view");
-  v.innerHTML=state.tab==="plan"?viewPlan():state.tab==="cube"?viewCube():state.tab==="stock"?viewStock():viewAllergy();
+  v.innerHTML=state.tab==="plan"?viewPlan():state.tab==="cube"?viewCube():state.tab==="stock"?viewStock():state.tab==="pair"?viewPair():viewAllergy();
   if(state.tab==="plan"&&state.scrollToday&&state.plan.size){const r=document.getElementById("row-"+t);if(r){state.scrollToday=false;r.scrollIntoView({block:"center"})}}
 }
 
@@ -656,6 +658,42 @@ function viewAllergy(){
   return html;
 }
 
+
+/* ---------- 궁합 ---------- */
+const MUSH=["표고버섯","새송이버섯","양송이버섯"];
+const PAIRS_GOOD=[
+  [["흰살생선"],["무"],"무의 소화효소가 생선 단백질 분해를 돕고 비린 맛을 줄여요."],
+  [["소고기"],["무"],"무의 소화효소가 고기 소화를 도와요(소고기무국 조합)."],
+  [["소고기"],["배"],"배의 효소가 고기를 부드럽게 하고 소화를 도와요."],
+  [["달걀"],["시금치"],"루테인·제아잔틴을 함께 먹으면 흡수가 잘 돼요(눈 건강)."],
+  [["소고기"],MUSH,"버섯의 식이섬유와 감칠맛이 고기와 잘 어울리고 소화를 도와요."],
+  [["소고기"],["당근"],"당근의 베타카로틴은 지용성이라 고기 지방과 함께 먹으면 흡수가 잘 돼요."],
+  [["양배추"],["당근"],"익히면 단맛이 나 잘 어울리고 비타민을 고루 챙길 수 있어요."]
+];
+const PAIRS_BAD=[
+  [["시금치"],["두부"],"시금치의 옥살산이 두부의 칼슘과 결합해 칼슘 흡수를 방해해요."],
+  [["시금치"],["근대"],"둘 다 옥살산이 많아 함께 먹으면 칼슘 흡수에 불리해요."],
+  [["당근"],["무"],"당근의 효소(아스코르비나아제)가 무의 비타민 C를 파괴해요. 익히면 약해지지만 같은 끼니는 피해요."],
+  [["무"],["귤"],"함께 먹으면 좋지 않다고 알려진 조합이에요(속설에 가까워요)."]
+];
+function pairHits(a,b){
+  const out=[];D.all.forEach(x=>{if(x.date<D.t)return;const names=new Set(mealParts(x.m).map(p=>p.name));if(!isBlank(x.m.fruit))names.add(norm(x.m.fruit));
+    if(a.some(n=>names.has(n))&&b.some(n=>names.has(n)))out.push(x)});
+  return out;
+}
+function pairName(a,b){return a.join("·")+" + "+(b===MUSH?"버섯(표고·새송이·양송이)":b.join("·"))}
+function viewPair(){
+  let html='<h2 class="sec">좋은 궁합</h2><span class="sub">같은 끼니에 함께 넣으면 좋은 조합이에요. 오른쪽 숫자는 오늘 이후 식단에 들어간 끼니 수예요.</span>';
+  html+='<div class="gridwrap"><table class="tbl pairt"><thead><tr><th>조합 · 이유</th><th class="r">식단</th></tr></thead><tbody>';
+  PAIRS_GOOD.forEach(([a,b,why])=>{const n=pairHits(a,b).length;html+='<tr><td><b>'+esc(pairName(a,b))+'</b><div class="why">'+esc(why)+'</div></td><td class="r">'+(n?'<span class="pill good">'+n+'끼</span>':'<span class="pill muted">없음</span>')+'</td></tr>'});
+  html+='</tbody></table></div>';
+  html+='<h2 class="sec">피해야 할 궁합</h2><span class="sub">같은 끼니에 함께 넣지 않는 게 좋은 조합이에요. 오늘 이후 식단에 들어 있으면 날짜가 빨갛게 보여요.</span>';
+  html+='<div class="gridwrap"><table class="tbl pairt"><thead><tr><th>조합 · 이유</th><th class="r">식단</th></tr></thead><tbody>';
+  PAIRS_BAD.forEach(([a,b,why])=>{const hs=pairHits(a,b);html+='<tr><td><b>'+esc(pairName(a,b))+'</b><div class="why">'+esc(why)+'</div></td><td class="r">'+(hs.length?hs.map(x=>'<span class="pill bad">'+mdShort(x.date)+' '+(x.i+1)+'끼</span>').join(" "):'<span class="pill good">없음</span>')+'</td></tr>'});
+  html+='</tbody></table></div><span class="sub">이유식 책과 기사에 흔히 나오는 궁합을 정리한 참고용이에요. 아기 상태에 따라 소아과 선생님 안내를 우선해 주세요.</span>';
+  return html;
+}
+
 /* ---------- sheets ---------- */
 const scrim=document.getElementById("scrim"),sheet=document.getElementById("sheet");
 let form=null;
@@ -743,7 +781,6 @@ function cubeSheet(id){
     '<div class="field"><label for="c-size">1개 용량 (g)</label><input type="number" inputmode="numeric" min="0" id="c-size" placeholder="예: 15" value="'+(c&&c.size?c.size:"")+'"></div>'+
     '<div class="field"><label for="c-total">만든 개수</label><input type="number" inputmode="numeric" min="1" max="60" id="c-total" value="'+(c?c.total:10)+'"></div>'+
     (c?'<div class="field"><label for="c-used">쓴 개수</label><input type="number" inputmode="numeric" min="0" id="c-used" value="'+(c.used||0)+'"></div>':'')+
-    '<div class="field"><label>칸 모양</label><div class="seg"><button type="button" data-f="shape" data-v="circle" class="'+(form.shape==="circle"?"on":"")+'">동그라미</button><button type="button" data-f="shape" data-v="square" class="'+(form.shape==="square"?"on":"")+'">네모</button></div></div>'+
     '<div class="field"><label for="c-note">메모</label><input id="c-note" placeholder="예: 재료 150g 손질" value="'+(c?esc(c.note||""):"")+'"></div></div>'+
     '<div class="sub" style="margin:-6px 16px 0">용량을 적어 두면 식단의 g(예: 쌀 70g → 35g 큐브 2개)에 맞춰 필요수량을 계산해요.</div>'+
     (c?'<button type="button" class="rowbtn danger" data-f="del">큐브 묶음 삭제</button>':'')+'</div>');
