@@ -261,6 +261,12 @@ const FIREBASE_CONFIG = {
 const GRAINS=["쌀","오트밀","밀","보리","현미"];
 const PROTEINS=["소고기","닭고기","두부","흰살생선","달걀"];
 const VEGS=["애호박","브로콜리","청경채","시금치","단호박","당근","감자","고구마","양배추","콜리플라워","무","가지","양파","배추","비트","토마토","파프리카","표고버섯","새송이버섯","양송이버섯","아욱","근대","연근","적채","양상추","완두콩","옥수수"];
+/* 채소 성질별 묶음: 식단의 채소①②③도 이 순서로 정렬해 날짜끼리 같은 칸을 바꾸기 쉽게 함 */
+const VEG_GROUPS=[["녹황색 채소",["단호박","당근","브로콜리","애호박","완두콩","토마토","파프리카"]],["잎채소",["근대","배추","시금치","아욱","양배추","양상추","적채","청경채"]],["뿌리채소",["감자","고구마","무","비트","양파","연근"]],["버섯·기타",["가지","새송이버섯","양송이버섯","옥수수","콜리플라워","표고버섯"]]];
+function vegName(v){return norm(String(v||"").replace(/\s*\d+\s*g$/,""))}
+function vegRank(v){const n=vegName(v);const i=VEG_GROUPS.findIndex(g=>g[1].includes(n));return i<0?VEG_GROUPS.length:i}
+function sortVeg(arr){const filled=arr.filter(v=>!isBlank(v)).sort((a,b)=>vegRank(a)-vegRank(b)||vegName(a).localeCompare(vegName(b),"ko"));while(filled.length<arr.length)filled.push("");return filled}
+const koSort=(a,b)=>a.localeCompare(b,"ko");
 const FRUITS=["사과","배","단감","귤","키위","바나나","아보카도"];
 const ALLERGENS=["달걀","땅콩","밀","대두","생선","우유","참깨","메밀","새우","대게","조개","호두"];
 const ALIAS={"오트":"오트밀","계란":"달걀","콩":"대두"};
@@ -708,8 +714,14 @@ function usedValues(field){
 function selectHtml(mi,k,val,opts,label){
   const id="f-"+mi+"-"+k;
   const set=new Set(opts);if(k!=="grain"&&k!=="protein")usedValues(k.startsWith("veg")?"veg":k).forEach(v=>set.add(v)); // 곡류·단백질은 정해진 형태만 보여줌
-  const all=["-",...set];if(!isBlank(val)&&!set.has(val))all.push(val);
-  return '<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" data-m="'+mi+'" data-k="'+k+'">'+all.map(o=>'<option'+(o===(isBlank(val)?"-":val)?" selected":"")+'>'+esc(o)+'</option>').join("")+'<option value="__custom">직접 입력…</option></select></div>';
+  if(!isBlank(val))set.add(val);
+  const cur=isBlank(val)?"-":val;const opt=o=>'<option'+(o===cur?" selected":"")+'>'+esc(o)+'</option>';
+  let body=opt("-");
+  if(k.startsWith("veg")){ // 채소는 성질별 묶음 → 묶음 안에서 가나다
+    const items=[...set].sort((a,b)=>vegRank(a)-vegRank(b)||vegName(a).localeCompare(vegName(b),"ko"));
+    VEG_GROUPS.map(g=>g[0]).concat(["그 밖의 채소"]).forEach((gname,gi)=>{const xs=items.filter(v=>vegRank(v)===gi);if(xs.length)body+='<optgroup label="'+esc(gname)+'">'+xs.map(opt).join("")+'</optgroup>'});
+  }else body+=[...set].sort(koSort).map(opt).join(""); // 나머지는 가나다순
+  return '<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" data-m="'+mi+'" data-k="'+k+'">'+body+'<option value="__custom">직접 입력…</option></select></div>';
 }
 function dayEditor(date,isNew){
   const p=state.plan.get(date);
@@ -812,7 +824,7 @@ sheet.addEventListener("click",e=>{
     if(f==="saveday"){
       const old=state.plan.get(form.date);
       if(form.isNew&&old){toast(md(form.date)+"에는 이미 식단이 있어요. 표에서 그 날을 눌러 고쳐 주세요.");return}
-      const m=form.m.map(x=>{x.veg=(x.veg||[]).slice(0,3);return x}); // 1끼로 줄여도 2끼 내용은 보관
+      const m=form.m.map(x=>{x.veg=sortVeg((x.veg||[]).slice(0,3));return x}); // 채소는 성질별 순서로 정렬, 1끼로 줄여도 2끼 내용은 보관
       save("plan",{id:form.date,date:form.date,n:form.n,m});
       const nf=syncNewFoods(),sd=form.date;
       state.scrollToday=false;closeSheet();render();toast(md(sd)+" 식단을 저장했어요"+(nf?" · 새 재료 표시 "+nf+"일 맞춤":""));return;
