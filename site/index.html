@@ -442,6 +442,7 @@ function saveUi(){try{localStorage.setItem(LS_KEY+"-ui",JSON.stringify({cubeLayo
 
 /* 새 재료 자동 맞추기: 곡류·단백질·채소가 식단에 처음 나오는 끼니에 '새 재료'를 표시해요 (오늘 이후 날짜만 고침, 과일 표시는 처음 나오는 끼니면 그대로 둠) */
 function ingNames(s){return String(s||"").split("+").map(x=>norm(x.replace(/\s*\d+\s*g?/g,"").trim())).filter(x=>x&&x!=="-")}
+const ING_ALLERGEN={"달걀":"달걀","흰살생선":"생선","두부":"대두","밀":"밀","새우":"새우","대게":"대게","조개":"조개","관자":"조개","땅콩":"땅콩","호두":"호두","참깨":"참깨","메밀":"메밀"};
 function syncNewFoods(){
   const t=today(),seen=new Set(),fseen=new Set();let changed=0;
   [...state.plan.values()].sort((a,b)=>a.date.localeCompare(b.date)).forEach(p=>{
@@ -454,6 +455,10 @@ function syncNewFoods(){
       const keepFruit=frNew&&String(m.newFood||"").split("·").map(norm).includes(fr);
       const want=fresh.concat(keepFruit?[fr]:[]).join("·");
       if((m.newFood||"")!==want){if(!upd)upd=clone(p);upd.m[i].newFood=want}
+      // 곡류·단백질에 든 알레르기 식품(밀·달걀·생선·대두 등)은 알레르기 칸에 자동으로 넣음
+      const need=[...ingNames(m.grain),...ingNames(m.protein)].map(x=>ING_ALLERGEN[x]).filter(Boolean);
+      const curA=allergensOf((upd||p).m[i]);const miss=[...new Set(need.filter(a=>!curA.includes(a)))];
+      if(miss.length){if(!upd)upd=clone(p);upd.m[i].allergy=curA.concat(miss).join("·")}
     });
     if(upd){save("plan",upd);changed++}
   });
@@ -827,7 +832,7 @@ sheet.addEventListener("click",e=>{
       const m=form.m.map(x=>{x.veg=sortVeg((x.veg||[]).slice(0,3));return x}); // 채소는 성질별 순서로 정렬, 1끼로 줄여도 2끼 내용은 보관
       save("plan",{id:form.date,date:form.date,n:form.n,m});
       const nf=syncNewFoods(),sd=form.date;
-      state.scrollToday=false;closeSheet();render();toast(md(sd)+" 식단을 저장했어요"+(nf?" · 새 재료 표시 "+nf+"일 맞춤":""));return;
+      state.scrollToday=false;closeSheet();render();toast(md(sd)+" 식단을 저장했어요"+(nf?" · 새 재료·알레르기 표시 "+nf+"일 맞춤":""));return;
     }
     return;
   }
