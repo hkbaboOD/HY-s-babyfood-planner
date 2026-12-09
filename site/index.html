@@ -464,6 +464,44 @@ function syncNewFoods(){
   });
   return changed;
 }
+
+/* 하루에 한 번은 소고기·닭고기·달걀이 들어가게: 없는 날은 가까운 날(±3일)의 닭고기·달걀 끼니와 단백질을 맞바꿈 */
+const MEAT=["소고기","닭고기","달걀"];
+function protOf(m){return ingNames(m.protein)[0]||""}
+function dayHasMeat(p,skip){return mealsOf(p).some((m,i)=>i!==skip&&MEAT.includes(protOf(m)))}
+function dropAllergen(m,prot){const a=ING_ALLERGEN[prot];if(!a)return;const l=allergensOf(m);const k=l.indexOf(a);if(k>=0){l.splice(k,1);m.allergy=l.join("·")}}
+function ensureDailyMeat(){
+  const t=today(),log=[],miss=[];
+  const dates=[...state.plan.keys()].filter(d=>d>=t).sort();
+  dates.forEach(d=>{
+    const p=state.plan.get(d);if(dayHasMeat(p,-1))return;
+    const ms=mealsOf(p);
+    const xs=ms.map((m,i)=>i).filter(i=>!ms[i].done).sort((a,b)=>(protOf(ms[a])==="두부"?0:1)-(protOf(ms[b])==="두부"?0:1));
+    for(const xi of xs){
+      const X=ms[xi],xp=protOf(X);let done=false;
+      for(const off of [1,-1,2,-2,3,-3]){
+        const e=addDays(d,off);const q=state.plan.get(e);if(!q||e<t)continue;
+        const ys=mealsOf(q).map((m,i)=>i).filter(i=>{const Y=mealsOf(q)[i];return !Y.done&&["닭고기","달걀"].includes(protOf(Y))}).sort((a,b)=>(protOf(mealsOf(q)[a])==="닭고기"?0:1)-(protOf(mealsOf(q)[b])==="닭고기"?0:1));
+        for(const yi of ys){
+          const Y=mealsOf(q)[yi];
+          if(!dayHasMeat(q,yi))continue;                                   // 바꾼 뒤에도 그 날에 고기·달걀이 남아야 함
+          if(xp==="두부"&&(Y.veg||[]).some(v=>vegName(v)==="시금치"))continue;   // 두부+시금치는 피함
+          const np=clone(p);np.m=padM(np);const nq=clone(q);nq.m=padM(nq);
+          const a=np.m[xi],b=nq.m[yi];const ap=a.protein,bp=b.protein;
+          dropAllergen(a,xp);dropAllergen(b,protOf(b));a.protein=bp;b.protein=ap;
+          save("plan",np);save("plan",nq);
+          log.push(md(d)+" "+(xi+1)+"끼 "+xp+" ↔ "+md(e)+" "+(yi+1)+"끼 "+protOf({protein:bp}));
+          done=true;break;
+        }
+        if(done)break;
+      }
+      if(done)return;
+    }
+    miss.push(md(d));
+  });
+  if(log.length)syncNewFoods();
+  return {log,miss};
+}
 /* ---------- actions ---------- */
 function setMeal(date,i,fn){
   const p=state.plan.get(date);if(!p)return;
@@ -777,6 +815,7 @@ function drawSettings(){
     '<button type="button" class="rowbtn" data-f="addstage">단계 추가</button></div>'+
     '<div class="sub" style="margin:6px 16px 0">DAY 번호와 식단표의 "초기 30일·중기 30일" 범위에 쓰여요.</div></div>'+
     '<div><div class="grouphead">가족 공유</div><div class="group">'+
+    '<button type="button" class="rowbtn" data-f="meatcheck">하루 한 번 고기·달걀 넣기 (식단 점검)</button>'+
     '<button type="button" class="rowbtn" data-f="invite">가족 초대 링크 복사</button>'+
     '<button type="button" class="rowbtn" data-f="export">백업 파일 내보내기</button>'+
     '<label class="rowbtn" style="cursor:pointer">백업 파일 불러오기<input type="file" id="s-import" accept="application/json,.json" style="display:none"></label>'+
@@ -841,6 +880,12 @@ sheet.addEventListener("click",e=>{
     if(f==="addstage"){form.s.stages.push({name:"",start:""});drawSettings();return}
     if(f==="rmstage"){form.s.stages.splice(+b.dataset.i,1);drawSettings();return}
     if(f==="invite"){copyInvite();return}
+    if(f==="meatcheck"){const r=ensureDailyMeat();
+      openSheet('<div class="grabber"></div><div class="sheethead"><span></span><b>식단 점검</b><button type="button" class="tbtn strong" data-f="cancel">닫기</button></div><div class="stack"><div class="group" style="padding:12px 16px;line-height:1.6">'+
+        (r.log.length?'<b>단백질을 맞바꿨어요 ('+r.log.length+'곳)</b><br>'+r.log.map(esc).join("<br>"):'모든 날에 소고기·닭고기·달걀이 이미 들어 있어요.')+
+        (r.miss.length?'<br><br><b>바꿀 끼니를 못 찾은 날</b><br>'+r.miss.map(esc).join(", "):'')+
+        '</div><div class="sub" style="margin:0 16px">알레르기 칸(달걀·대두·생선)도 같이 맞췄어요.</div></div>');
+      form={kind:"info"};render();return}
     if(f==="export"){downloadBackup();toast("백업 파일을 저장했어요");return}
     if(f==="leave"){if(!form.confirmLeave){form.confirmLeave=true;b.textContent="한 번 더 누르면 이 기기에서 나가요";return}try{localStorage.removeItem(LS_KEY+"-family")}catch(e){}location.href=location.pathname;return}
     if(f==="savesettings"){const s=form.s;s.stages=s.stages.filter(x=>x.name&&x.start);save("settings",Object.assign({},s,{id:"main"}));state.range=null;closeSheet();render();toast("설정을 저장했어요");return}
